@@ -135,6 +135,42 @@ do {
           "date: tomorrow across a clock change")
 }
 
+// status: what each row says first
+do {
+    check(Quota.status(Provider(name: "Codex", error: "x", errorKind: "timeout"), now: now) == .noData, "status: no data")
+    check(Quota.status(prov(left: 40, resetIn: -60), now: now) == .resetSinceReading, "status: week reset since reading")
+    check(Quota.status(prov(left: 0, resetIn: 2 * day), now: now) == .out, "status: out")
+    check(Quota.status(prov(left: 50, resetIn: 3.5 * day), now: now) == .onPace, "status: on pace")
+    if case .runsOut = Quota.status(prov(left: 60, resetIn: 6 * day), now: now) {} else { check(false, "status: runs out") }
+    check(Quota.status(prov(left: 99, resetIn: 6.9 * day), now: now) == .unknown, "status: too early to tell")
+    check(Quota.statusText(.onPace, now: now) == "On pace", "status text")
+}
+
+// perks: free resets and credits, only when there are some
+do {
+    var p = prov(left: 40)
+    check(Quota.perksText(p) == nil, "perks: none")
+    p.freeResets = 1
+    check(Quota.perksText(p) == "1 free reset", "perks: one reset, singular")
+    p.freeResets = 2; p.credits = "872 credits"
+    check(Quota.perksText(p) == "2 free resets · 872 credits", "perks: resets and credits")
+    p.freeResets = 0; p.credits = "Extra usage on"
+    check(Quota.perksText(p) == "Extra usage on", "perks: zero resets hidden")
+}
+
+// short times on the card
+do {
+    let utc = TimeZone(identifier: "UTC")!, en = Locale(identifier: "en_US")
+    let noon = 1_800_014_400.0  // a Friday, 12:00 UTC
+    // Formatters put a narrow no-break space before AM/PM.
+    func short(_ t: Double) -> String { Quota.shortWhen(t, now: noon, locale: en, timeZone: utc).replacingOccurrences(of: "\u{202F}", with: " ") }
+    check(short(noon + 7 * 3600) == "today 7 PM", "short: today, whole hour")
+    check(short(noon + day - 1800) == "tomorrow 11:30 AM", "short: minutes kept")
+    check(short(noon + 3 * day - 5 * 3600) == "Mon 7 AM", "short: weekday")
+    check(Quota.shortWhen(noon + 10 * day, now: noon, locale: en, timeZone: utc) == "25 Jan" ||
+          Quota.shortWhen(noon + 10 * day, now: noon, locale: en, timeZone: utc) == "Jan 25", "short: date later on")
+}
+
 // The JSON fetch.py prints decodes into the app's model (written by test_fetch.py)
 if let path = ProcessInfo.processInfo.environment["HOWCOOKED_CONTRACT_IN"] {
     let snap = (try? Data(contentsOf: URL(fileURLWithPath: path))).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }

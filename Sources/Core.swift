@@ -20,6 +20,8 @@ struct Provider: Codable, Identifiable, Equatable {
     var measuredAt: Double?        // when these numbers were read (may be older than the fetch)
     var error: String?
     var errorKind: String?         // not_installed | signed_out | timeout | failed
+    var freeResets: Int?           // Codex: full resets the account can use now
+    var credits: String?           // paid or extra usage, as the fetcher words it ("872 credits")
 
     var hasData: Bool { weeklyLeft != nil }
 }
@@ -115,7 +117,71 @@ enum Quota {
         return "\(Int(days.rounded()))-day window"
     }
 
+    /// What a tool's row says first, in order of what matters most.
+    enum Status: Equatable {
+        case noData              // never read, or the old numbers were dropped
+        case resetSinceReading   // the week reset after the numbers shown were read
+        case out                 // nothing left until the reset
+        case runsOut(at: Double)
+        case onPace
+        case unknown
+    }
+
+    static func status(_ p: Provider, now: Double) -> Status {
+        guard p.hasData else { return .noData }
+        if resetSinceReading(p, now: now) { return .resetSinceReading }
+        if (p.weeklyLeft ?? 0) <= 0 { return .out }
+        switch pace(p, now: now)?.outlook {
+        case .depleted?: return .out
+        case .runsOut(let at)?: return .runsOut(at: at)
+        case .lasts?: return .onPace
+        default: return .unknown
+        }
+    }
+
+    static func statusText(_ s: Status, now: Double) -> String {
+        switch s {
+        case .noData: return "No reading yet"
+        case .resetSinceReading: return "Week reset, refreshing"
+        case .out: return "Out until reset"
+        case .runsOut(let at): return "Runs out \(shortWhen(at, now: now))"
+        case .onPace: return "On pace"
+        case .unknown: return "Pace unknown"
+        }
+    }
+
+    /// "2 free resets · 872 credits", or nil when the account has neither.
+    static func perksText(_ p: Provider) -> String? {
+        var parts: [String] = []
+        if let n = p.freeResets, n > 0 { parts.append(n == 1 ? "1 free reset" : "\(n) free resets") }
+        if let c = p.credits, !c.isEmpty { parts.append(c) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     // MARK: text
+
+    /// Short times for the card: "today 7 PM", "tomorrow 9:30 AM", "Thu 7 AM", "14 Dec".
+    static func shortWhen(_ epoch: Double, now: Double,
+                          locale: Locale = displayLocale, timeZone: TimeZone = displayTimeZone) -> String {
+        var cal = Calendar.current
+        cal.timeZone = timeZone
+        let d = Date(timeIntervalSince1970: epoch), today = Date(timeIntervalSince1970: now)
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = timeZone
+        // Minutes only when they aren't :00, so an hour is never rounded off.
+        let clock = cal.component(.minute, from: d) == 0 ? "j" : "jmm"
+        f.setLocalizedDateFormatFromTemplate(clock)
+        let time = f.string(from: d)
+        if cal.isDate(d, inSameDayAs: today) { return "today \(time)" }
+        if cal.isDate(d, inSameDayAs: cal.date(byAdding: .day, value: 1, to: today)!) { return "tomorrow \(time)" }
+        if epoch - now < 6 * 86400 {
+            f.setLocalizedDateFormatFromTemplate("EEE" + clock)
+            return f.string(from: d)
+        }
+        f.setLocalizedDateFormatFromTemplate("dMMM")
+        return f.string(from: d)
+    }
 
     /// Reset/run-out times in the user's locale and time zone: "Today at 18:30", "Mon 14 Dec, 11:30".
     static func dateText(_ epoch: Double, now: Double = Date().timeIntervalSince1970,
@@ -184,13 +250,15 @@ enum Demo {
 
     static func snapshot(now: Double = Demo.now) -> Snapshot {
         let day = 86400.0
-        func p(_ name: String, used: Double, resetIn: Double, five: Int, extras: [Extra] = []) -> Provider {
+        func p(_ name: String, used: Double, resetIn: Double, five: Int, extras: [Extra] = [],
+               freeResets: Int? = nil, credits: String? = nil) -> Provider {
             Provider(name: name, weeklyLeft: Int(100 - used), weeklyUsed: used, resetsAt: now + resetIn, windowDays: 7,
-                     fiveHourLeft: five, extras: extras, notes: [], source: "demo", measuredAt: now)
+                     fiveHourLeft: five, extras: extras, notes: [], source: "demo", measuredAt: now,
+                     freeResets: freeResets, credits: credits)
         }
         return Snapshot(fetchedAt: now, providers: [
             p("Claude", used: 31, resetIn: 4.4 * day, five: 81, extras: [Extra(label: "Opus weekly", left: 55)]),
-            p("Codex", used: 71, resetIn: 2.1 * day, five: 64),
+            p("Codex", used: 71, resetIn: 2.1 * day, five: 18, freeResets: 2, credits: "872 credits"),
             p("Gemini", used: 12, resetIn: 5.6 * day, five: 100),
         ])
     }

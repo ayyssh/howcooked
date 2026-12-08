@@ -89,7 +89,9 @@ r = scenario("ok")
 check(r["Claude"]["weeklyUsed"] == 40.3 and r["Claude"]["fiveHourLeft"] == 76, "claude: precise weekly + 5h (rounded down) from get_usage")
 check(r["Claude"]["extras"] == [{"label": "Opus weekly", "left": 50}], "claude: model-scoped weekly limit")
 check(r["Codex"]["weeklyUsed"] == 76 and r["Codex"]["fiveHourLeft"] == 93, "codex: weekly = 7-day window, 5h separate")
-check("Free full resets available: 2" in r["Codex"]["notes"], "codex: free reset credits surfaced")
+check(r["Codex"].get("freeResets") == 2, "codex: free full resets surfaced")
+check(r["Codex"].get("credits") == "500 credits", "codex: paid credit balance surfaced")
+check("credits" not in r["Claude"], "claude: no extra-usage line when it is off")
 check(abs(r["Gemini"]["weeklyUsed"] - 24.6) < 0.01, "gemini: precise remaining_fraction")
 check(r["Gemini"]["extras"] == [], "gemini: Antigravity's non-Gemini model group ignored")
 check(all(r[p].get("resetsAt") for p in r) and r["Gemini"].get("fiveHourLeft") == 100,
@@ -242,9 +244,23 @@ r = scenario("nulls", claude=CLAUDE_OK.replace('"utilization_precise":40.3', '"u
 check(r["Claude"].get("weeklyUsed") == 41, "claude: null precise value uses the rounded one")
 check(r["Gemini"].get("errorKind") == "failed", "gemini: null fraction is an error, not a made-up number")
 
-# Credits: a zero balance is not shown
-r = scenario("credits", codex=CODEX_OK.replace('"balance":"500.00"', '"balance":"0.00"'))
-check(not any(n.startswith("Credits") for n in r["Codex"]["notes"]), "codex: zero credit balance hidden")
+# Credits: a zero balance and zero resets are not shown; unlimited is said plainly
+r = scenario("credits", codex=CODEX_OK.replace('"balance":"500.00"', '"balance":"0.00"')
+             .replace('"availableCount":2', '"availableCount":0'))
+check("credits" not in r["Codex"] and "freeResets" not in r["Codex"], "codex: zero credits and resets hidden")
+r = scenario("unlimited", codex=CODEX_OK.replace('"balance":"500.00"', '"unlimited":true'))
+check(r["Codex"].get("credits") == "Unlimited credits", "codex: unlimited credits")
+r = scenario("big balance", codex=CODEX_OK.replace('"balance":"500.00"', '"balance":"1,234.5"'))
+check(r["Codex"].get("credits") == "1,234 credits",
+      "codex: thousands separator kept")
+
+# Claude extra usage: on, and limit reached
+extra_on = CLAUDE_OK.replace('"limits":[', '"limits_x":[').replace(
+    '"rate_limits":{', '"rate_limits":{"extra_usage":{"is_enabled":true,"spend_limit_reached":false},')
+r = scenario("extra on", claude=extra_on)
+check(r["Claude"].get("credits") == "Extra usage on", "claude: extra usage on")
+r = scenario("extra capped", claude=extra_on.replace('"spend_limit_reached":false', '"spend_limit_reached":true'))
+check(r["Claude"].get("credits") == "Extra usage limit reached", "claude: extra usage limit reached")
 
 # Helpers
 soon = time.strftime("%Y-%m-%dT%H:00:00", time.gmtime(time.time() + 3 * 86400))  # resets far off are rejected

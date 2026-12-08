@@ -162,11 +162,16 @@ do {
 do {
     let utc = TimeZone(identifier: "UTC")!, en = Locale(identifier: "en_US")
     let noon = 1_800_014_400.0  // a Friday, 12:00 UTC
-    // Formatters put a narrow no-break space before AM/PM.
-    func short(_ t: Double) -> String { Quota.shortWhen(t, now: noon, locale: en, timeZone: utc).replacingOccurrences(of: "\u{202F}", with: " ") }
+    // Formatters put a narrow or plain no-break space before AM/PM, and some macOS versions
+    // add a comma after the weekday; compare without those.
+    func short(_ t: Double) -> String {
+        Quota.shortWhen(t, now: noon, locale: en, timeZone: utc)
+            .replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
+            .replacingOccurrences(of: ",", with: "")
+    }
     check(short(noon + 7 * 3600) == "today 7 PM", "short: today, whole hour")
     check(short(noon + day - 1800) == "tomorrow 11:30 AM", "short: minutes kept")
-    check(short(noon + 3 * day - 5 * 3600) == "Mon 7 AM", "short: weekday")
+    check(short(noon + 3 * day - 5 * 3600) == "Mon 7 AM", "short: weekday (got \(short(noon + 3 * day - 5 * 3600)))")
     check(Quota.shortWhen(noon + 10 * day, now: noon, locale: en, timeZone: utc) == "25 Jan" ||
           Quota.shortWhen(noon + 10 * day, now: noon, locale: en, timeZone: utc) == "Jan 25", "short: date later on")
 }

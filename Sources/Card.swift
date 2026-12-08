@@ -125,7 +125,7 @@ struct CardHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("How cooked?").font(.system(size: 13, weight: .semibold, design: .rounded))
+            Text("HowCooked?").font(.system(size: 13, weight: .semibold, design: .rounded))
             Spacer(minLength: 8)
             Text(status)
                 .font(.system(size: 11, weight: .medium, design: .rounded))

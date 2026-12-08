@@ -2,7 +2,7 @@
 
 **Your AI credit score.** A small card on your Mac desktop that shows how much of your weekly Claude, Codex and Gemini quota is left, and whether you'll run out before it resets.
 
-<img src="docs/screenshot.png" width="290" alt="The HowCooked card showing weekly quota left for Claude, Codex and Gemini">
+<img src="docs/screenshot.png" width="600" alt="The HowCooked card in dark and light mode, showing weekly quota left for Claude, Codex and Gemini">
 
 It sits on the desktop behind your windows, like a widget. There is no Dock icon and no menu bar icon. It's free and MIT-licensed, with no account, no server and no telemetry.
 
@@ -10,10 +10,13 @@ It sits on the desktop behind your windows, like a widget. There is no Dock icon
 
 For each tool you have installed and signed in:
 
-- **Weekly quota left.** The bar is green, orange below 50% and red below 20%.
-- **When the week resets**, as a date and a countdown.
-- **Pace.** The tick on the bar marks where you would be if you used the quota evenly through the week. Below the bar, a line says whether you will last until the reset at your current rate, or when you will run out.
-- **The 5-hour window** and any per-model limits, such as Opus. If a plan's longest limit isn't weekly, the card labels it, for example "5h window".
+- **Weekly quota left**, as "69% left" and as a bar.
+- **Pace.** The line under the bar says "On pace" (green) if you'll last until the reset at your current rate, or "Runs out Sun 8 AM" (orange, red within a day) if you won't. The bar takes the same colour. The tick on the bar marks where you would be if you used the quota evenly through the week.
+- **When the week resets** and **the 5-hour window**, as "Resets Thu 7 AM · 5-hour: 81% left". The 5-hour figure turns orange below 25% and red below 10%.
+- **Per-model limits**, such as "Opus: 55% left". If a plan's longest limit isn't weekly, the card labels it, for example "5h window".
+- **Free resets and credits**, when your account has some: Codex's free full resets and credit balance, and whether Claude's extra usage is on. You can hide this line.
+
+Choose **Bars** (the default) or **Rings** from the right-click menu. In Rings, the outer ring is the week and the inner ring is the 5-hour window. The card follows your Mac's light or dark appearance and uses Liquid Glass on macOS 26 and later (a frosted background on earlier versions, and a solid one with Reduce Transparency on).
 
 It refreshes every 5 minutes (a refresh takes about 10 seconds), 15 seconds after the Mac wakes, and when a weekly window resets. Click the arrow to refresh now. If a refresh fails, the card keeps the last good numbers (unless the week has reset since), says so in orange, and tries once more 3 minutes later. Being signed out is not retried; the card tells you what to run instead.
 
@@ -106,10 +109,12 @@ The card appears in the top right corner. Drag it anywhere; it stays on every Sp
 
 Right-click the card for:
 
-- **Each tool's details** at the top: plan, 5-hour window, credits, and where the numbers came from.
+- **Each tool's details** at the top: plan, reset time, 5-hour window, free resets, credits, and where the numbers came from.
 - **Refresh now.**
 - **Show.** Choose which tools appear on the card.
 - **Refresh every.** 5, 15, 30 or 60 minutes.
+- **Style.** Bars or Rings.
+- **Show free resets and credits.** On by default; the line appears only for accounts that have some.
 - **Move card to top right.**
 - **Open at login.**
 - **Quit.**
@@ -141,7 +146,8 @@ Pick another app if you want more providers, a menu bar icon, web sessions, mult
 
 ```
 Sources/Core.swift        model, merge rules, pace, text (pure, unit-tested)
-Sources/HowCooked.swift   the card, desktop panel, menu and timers
+Sources/Card.swift        the card's views: bars, rings, provider marks, colours
+Sources/HowCooked.swift   desktop panel, menu, refresh and timers
 Sources/fetch.py          runs the CLIs in parallel and prints one JSON snapshot
 tests/                    Swift unit tests, fetcher tests with fake CLIs, Claude isolation canary
 scripts/                  build, package, install, uninstall, release notes
@@ -150,7 +156,7 @@ scripts/                  build, package, install, uninstall, release notes
 - `./tests/run_tests.sh` runs the unit tests and the fetcher edge cases, and checks that the app decodes the fetcher's output. The fetcher tests cover missing CLIs, signed-out states, hangs, garbage output and fallbacks, and need no accounts.
 - `./tests/run_tests.sh --live` also runs the isolation canary against your real `claude`.
 - `/usr/bin/python3 Sources/fetch.py` prints what the card would show.
-- `HowCooked --snapshot out.png --demo` renders the card with sample data. Drop `--demo` to render it from your cached numbers.
+- `HowCooked --snapshot out.png --demo` renders the card with sample data (add `--light` for light mode, `--rings` for the Rings style). Drop `--demo` to render it from your cached numbers. Snapshots have a solid background, since glass can only be drawn on screen.
 
 ## Credits
 
@@ -159,6 +165,8 @@ HowCooked's approach draws on these projects:
 - [CodexBar](https://github.com/steipete/CodexBar), for its breadth of providers and its pace display.
 - [LimitBar](https://github.com/dancik/limitbar), for the Claude hook-isolation canary.
 - [model-quota](https://github.com/changjo/model-quota), for reading Codex through `app-server`.
+
+The provider marks on the card are simple drawings to tell the tools apart. Claude, Codex and Gemini are trademarks of Anthropic, OpenAI and Google; HowCooked isn't affiliated with them.
 
 ## License
 

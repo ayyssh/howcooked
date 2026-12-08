@@ -6,7 +6,7 @@ VERSION=$(<VERSION)
 APP="build/HowCooked.app"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -parse-as-library -target arm64-apple-macos14 \
-  -o "$APP/Contents/MacOS/HowCooked" Sources/Core.swift Sources/HowCooked.swift
+  -o "$APP/Contents/MacOS/HowCooked" Sources/Core.swift Sources/Card.swift Sources/HowCooked.swift
 cp Sources/fetch.py LICENSE "$APP/Contents/Resources/"
 sed "s/__VERSION__/$VERSION/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"

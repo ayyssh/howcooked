@@ -22,6 +22,18 @@ enum Settings {
         set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: "hiddenProviders") }
     }
     static var shown: [String] { allProviders.filter { !hidden.contains($0) } }
+    static var cardStyle: CardStyle {
+        get {
+            if demo { return CommandLine.arguments.contains("--rings") ? .rings : .bars }
+            return CardStyle(rawValue: UserDefaults.standard.string(forKey: "cardStyle") ?? "") ?? .bars
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "cardStyle") }
+    }
+    /// The free resets and credits line, shown only for accounts that have some.
+    static var showPerks: Bool {
+        get { demo || UserDefaults.standard.object(forKey: "showPerks") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "showPerks") }
+    }
     /// Set for `--snapshot --demo`, so README pictures don't depend on this Mac's settings.
     static var demo = false
 }
@@ -186,154 +198,16 @@ final class QuotaStore: ObservableObject {
 
 // MARK: - Views
 
-func barColor(_ left: Int?) -> Color {
-    guard let left else { return .gray }
-    if left >= 50 { return .green }
-    if left >= 20 { return .orange }
-    return .red
-}
-
-struct ProviderRow: View {
-    let p: Provider
-    let now: Double
-
-    var body: some View {
-        let reset = Quota.resetSinceReading(p, now: now)
-        let pace = reset ? nil : Quota.pace(p, now: now)
-        let left = reset ? nil : p.weeklyLeft
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(p.name).font(.system(size: 13, weight: .semibold))
-                if let w = Quota.windowText(p.windowDays) {
-                    Text(w).font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(left.map { "\($0)% left" } ?? (reset ? "reset" : "—"))
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(reset ? .green : barColor(left))
-            }
-            bar(left: left, expected: pace?.expectedLeft)
-            Group {
-                if reset {
-                    Text("Weekly limit reset, waiting for a fresh reading")
-                } else if let r = p.resetsAt {
-                    Text("resets \(Quota.dateText(r, now: now)) · in \(Quota.durationText(r - now))")
-                }
-                if let pace, p.weeklyLeft != nil {
-                    switch pace.outlook {
-                    case .depleted:
-                        Text("Limit reached until the reset").foregroundStyle(.red)
-                    case .runsOut(let at):
-                        Text("At this pace: runs out \(Quota.dateText(at, now: now))")
-                            .foregroundStyle(at - now < 86400 ? .red : .orange)
-                    case .lasts:
-                        Text("At this pace: lasts until reset")
-                    case .unknown:
-                        EmptyView()
-                    }
-                }
-                let secondary = secondaryLine
-                if !secondary.isEmpty && !reset { Text(secondary) }
-                if let err = Quota.errorText(p) {
-                    Text(p.hasData ? "\(err) · showing \(Quota.agoText(p.measuredAt ?? now, now: now))" : err)
-                        .foregroundStyle(.orange)
-                } else if let m = p.measuredAt, now - m > Quota.staleAfter {
-                    Text("Reading from \(Quota.agoText(m, now: now))").foregroundStyle(.orange)
-                }
-            }
-            .font(.system(size: 10))
-            .foregroundStyle(.secondary)
-            .lineLimit(2)
-        }
-    }
-
-    var secondaryLine: String {
-        var parts: [String] = []
-        if let f = p.fiveHourLeft { parts.append("5h: \(f)%") }
-        for e in p.extras ?? [] {
-            parts.append("\(e.label.replacingOccurrences(of: " weekly", with: "")): \(e.left)%")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    func bar(left: Int?, expected: Double?) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.12))
-                Capsule().fill(barColor(left))
-                    .frame(width: geo.size.width * CGFloat(left ?? 0) / 100)
-                if let expected {
-                    // Where you'd be if usage were spread evenly over the week.
-                    Rectangle().fill(Color.primary.opacity(0.7))
-                        .frame(width: 2, height: 10)
-                        .offset(x: max(0, geo.size.width * CGFloat(expected) / 100 - 1))
-                }
-            }
-        }
-        .frame(height: 6)
-        .help("The tick marks where you'd be with even use across the week")
-        .accessibilityElement()
-        .accessibilityLabel("\(p.name) quota")
-        .accessibilityValue(left.map { "\($0)% left" } ?? "unknown")
-    }
-}
-
-struct CardView: View {
+/// The card, kept current from the store. The views themselves are in Card.swift.
+struct LiveCard: View {
     @ObservedObject var store: QuotaStore
-    var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text("How cooked?").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                Spacer()
-                // A repeatForever rotation never stops once started, so swap in a spinner instead.
-                Group {
-                    if store.loading {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                    .frame(width: 16, height: 16)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if !store.loading { store.refresh() } }
-                    .help("Refresh now")
-                    .accessibilityElement()
-                    .accessibilityLabel(store.loading ? "Refreshing" : "Refresh now")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { if !store.loading { store.refresh() } }
-            }
-            if Settings.shown.isEmpty {
-                Text("All tools are hidden. Right-click the card and choose Show.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-            } else if let snap = store.snapshot {
-                let rows = snap.providers.filter { Settings.shown.contains($0.name) && $0.errorKind != "not_installed" }
-                if rows.isEmpty && !store.loading {
-                    Text("No supported CLI found. Install and sign in to Claude Code, Codex or the Antigravity CLI (agy), then refresh.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(rows) { ProviderRow(p: $0, now: store.now) }
-                footer(snap)
-            } else {
-                Text(store.loading ? "Loading…" : (store.lastError ?? "No data yet"))
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-            }
-        }
-        .padding(14)
-        .frame(width: 260)
-    }
+    var solid = false
 
-    @ViewBuilder func footer(_ snap: Snapshot) -> some View {
-        let text: String = {
-            if store.loading { return "Refreshing…" }
-            if let e = store.lastError { return "Refresh failed: \(e)" }
-            return "Updated \(Quota.agoText(snap.fetchedAt, now: store.now))"
-        }()
-        Text(text)
-            .font(.system(size: 10))
-            .foregroundStyle(store.lastError != nil || (store.isStale && !store.loading) ? Color.orange : Color.secondary.opacity(0.7))
+    var body: some View {
+        CardView(model: CardModel(snapshot: store.snapshot, now: store.now, loading: store.loading,
+                                  lastError: store.lastError, isStale: store.isStale, shown: Settings.shown,
+                                  style: Settings.cardStyle, showPerks: Settings.showPerks, solid: solid),
+                 onRefresh: { store.refresh() })
     }
 }
 
@@ -359,11 +233,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 store.snapshot = Demo.snapshot()
                 store.now = Demo.now
             }
-            let view = CardView(store: store)
-                .background(Color(white: 0.16))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            // ImageRenderer can't draw glass, so snapshots use the solid card. `--light` for light mode.
+            let light = CommandLine.arguments.contains("--light")
+            NSApp.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            let view = LiveCard(store: store, solid: true)
                 .padding(12)
-                .environment(\.colorScheme, .dark)
+                .environment(\.colorScheme, light ? .light : .dark)
             let r = ImageRenderer(content: view)
             r.scale = 2
             guard let img = r.nsImage, let tiff = img.tiffRepresentation,
@@ -386,7 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store = QuotaStore()
     let cardMenu = NSMenu()
     var panel: DesktopPanel?
-    var host: NSHostingView<CardView>?
+    var host: NSHostingView<LiveCard>?
     var refreshTimer: Timer?
     var tickTimer: Timer?
     var lowerWork: DispatchWorkItem?
@@ -473,6 +348,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let f = p.fiveHourLeft { lines.append("5-hour: \(f)% left") }
                 lines += (p.extras ?? []).map { "\($0.label): \($0.left)% left" }
             }
+            if let n = p.freeResets, n > 0 { lines.append(n == 1 ? "1 free full reset available" : "\(n) free full resets available") }
+            if let c = p.credits { lines.append(c) }
             lines += p.notes ?? []
             if let e = Quota.errorText(p) { lines.append("Last refresh: \(e)") }
             if let s = p.source, let m = p.measuredAt { lines.append("Source: \(s), \(Quota.agoText(m, now: now))") }
@@ -509,6 +386,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         every.submenu = everyMenu
         menu.addItem(every)
+        let style = NSMenuItem(title: "Style", action: nil, keyEquivalent: "")
+        let styleMenu = NSMenu()
+        for s in CardStyle.allCases {
+            let item = NSMenuItem(title: s.title, action: #selector(setStyle(_:)), keyEquivalent: "")
+            item.representedObject = s.rawValue
+            item.state = s == Settings.cardStyle ? .on : .off
+            item.target = self
+            styleMenu.addItem(item)
+        }
+        style.submenu = styleMenu
+        menu.addItem(style)
+        let perks = NSMenuItem(title: "Show free resets and credits", action: #selector(togglePerks), keyEquivalent: "")
+        perks.state = Settings.showPerks ? .on : .off
+        perks.target = self
+        menu.addItem(perks)
         let reset = NSMenuItem(title: "Move card to top right", action: #selector(resetPosition), keyEquivalent: "")
         reset.target = self
         menu.addItem(reset)
@@ -535,6 +427,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func resetPosition() { placeDefault() }
     @objc func openRepo() { NSWorkspace.shared.open(Settings.repoURL) }
     @objc func setInterval(_ sender: NSMenuItem) { Settings.refreshMinutes = sender.tag; startRefreshTimer() }
+    @objc func setStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let s = CardStyle(rawValue: raw) else { return }
+        Settings.cardStyle = s
+        store.objectWillChange.send()
+    }
+    @objc func togglePerks() {
+        Settings.showPerks.toggle()
+        store.objectWillChange.send()
+    }
     @objc func toggleProvider(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String else { return }
         var h = Settings.hidden
@@ -561,26 +462,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func openCard() {
         if panel != nil { return }
-        let host = NSHostingView(rootView: CardView(store: store))
+        let host = NSHostingView(rootView: LiveCard(store: store))
         let size = host.fittingSize
         let p = DesktopPanel(contentRect: NSRect(origin: .zero, size: size),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        let blur = NSVisualEffectView()
-        blur.material = .hudWindow
-        blur.state = .active
-        blur.blendingMode = .behindWindow
-        blur.maskImage = Self.roundedMask(radius: 14)   // true rounded corners, no square backdrop
-        host.translatesAutoresizingMaskIntoConstraints = false
-        blur.addSubview(host)
-        NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
-            host.topAnchor.constraint(equalTo: blur.topAnchor),
-            host.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
-        ])
-        p.contentView = blur
+        if cardDrawsGlass {
+            // The card draws its own Liquid Glass; the window is just a clear frame for it.
+            p.contentView = host
+        } else {
+            // Older macOS (or an older SDK): a blur view behind the card, masked to its rounded shape.
+            let blur = NSVisualEffectView()
+            blur.material = .popover
+            blur.state = .active
+            blur.blendingMode = .behindWindow
+            blur.maskImage = Self.roundedMask(radius: cardRadius)
+            host.translatesAutoresizingMaskIntoConstraints = false
+            blur.addSubview(host)
+            NSLayoutConstraint.activate([
+                host.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
+                host.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
+                host.topAnchor.constraint(equalTo: blur.topAnchor),
+                host.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
+            ])
+            p.contentView = blur
+            blur.menu = cardMenu
+        }
         host.menu = cardMenu
-        blur.menu = cardMenu
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
@@ -617,8 +524,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard abs(size.height - panel.frame.height) > 0.5 || abs(size.width - panel.frame.width) > 0.5 else { return }
         var f = panel.frame
         f.origin.y += f.height - size.height
+        // A card parked on the right of its screen grows to the left, so it stays on screen.
+        if let screen = panel.screen ?? NSScreen.main, f.midX > screen.frame.midX {
+            f.origin.x += f.width - size.width
+        }
         f.size = size
         panel.setFrame(f, display: true)
+        panel.invalidateShadow()
     }
 
     func placeDefault(_ p: NSPanel? = nil) {

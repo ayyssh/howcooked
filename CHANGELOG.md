@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0] - 2026-12-09
+
+- New card design: Liquid Glass on macOS 26 and later, larger "69% left" numbers, a status line with an icon ("On pace", "Runs out Sun 8 AM", "Out until reset"), and marks for each tool.
+- Two styles, chosen from the right-click menu: Bars (default) and Rings.
+- Follows your Mac's light or dark appearance, and stays readable on light wallpapers and with Reduce Transparency.
+- Shows free resets and credits when your account has some: Codex's free full resets and credit balance, and whether Claude's extra usage is on. Hide the line from the right-click menu.
+- Clearer wording: "5-hour: 81% left" instead of "5h: 81%".
+- A card on the right of the screen now grows to the left, so it stays on screen.
+
 ## [1.0.1] - 2026-12-08
 
 - Fixed: the refresh arrow kept spinning after a refresh finished, so the card looked like it was always loading.

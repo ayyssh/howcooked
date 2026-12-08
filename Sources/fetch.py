@@ -14,6 +14,7 @@ This script reads no credentials, keychain items or cookies; each CLI uses its o
 Per-provider output fields:
   weeklyLeft (int %), weeklyUsed (float %, precise), resetsAt (epoch seconds),
   windowDays, fiveHourLeft, extras [{label, left}], notes [str], source, measuredAt,
+  freeResets (int, Codex full-reset credits on hand), credits (str, paid or extra usage),
   error (str), errorKind (not_installed | signed_out | timeout | failed).
 """
 import concurrent.futures
@@ -285,8 +286,11 @@ def claude_usage(req):
     plan = resp.get("subscription_type")
     if plan:
         result["notes"].append(f"Plan: {str(plan).title()}")
-    if (rl.get("extra_usage") or {}).get("is_enabled"):
-        result["notes"].append("Usage credits: on")
+    extra = rl.get("extra_usage") or {}
+    if extra.get("is_enabled"):
+        # Units of the spend fields aren't documented, so show only whether it's on.
+        result["credits"] = ("Extra usage limit reached" if extra.get("spend_limit_reached")
+                             else "Extra usage on")
     return result
 
 
@@ -342,8 +346,8 @@ def codex_app_server():
     out = codex_shape(rl, "usedPercent", "windowDurationMins", "resetsAt")
     out["source"] = "codex app-server"
     resets = (res.get("rateLimitResetCredits") or {}).get("availableCount")
-    if resets:
-        out["notes"].append(f"Free full resets available: {resets}")
+    if isinstance(resets, int) and not isinstance(resets, bool) and resets > 0:
+        out["freeResets"] = resets
     if res.get("ordinaryUsageAllowed") is False or rl.get("rateLimitReachedType"):
         out["notes"].append("Limit reached")
     return out
@@ -404,13 +408,16 @@ def codex_shape(rl, used_key, window_key, reset_key):
     if short:
         out["fiveHourLeft"] = left_of(pct(short.get(used_key)))
     cr = rl.get("credits") or {}
-    if pick(cr, "hasCredits", "has_credits") and not cr.get("unlimited"):
-        try:
-            balance = float(str(cr.get("balance")).replace(",", ""))
-        except ValueError:
-            balance = 0
-        if balance > 0:
-            out["notes"].append(f"Credits: {balance:,.0f}")
+    if pick(cr, "hasCredits", "has_credits"):
+        if cr.get("unlimited"):
+            out["credits"] = "Unlimited credits"
+        else:
+            try:
+                balance = float(str(cr.get("balance")).replace(",", ""))
+            except ValueError:
+                balance = 0
+            if balance >= 1:
+                out["credits"] = f"{math.floor(balance):,} credits"
     plan = pick(rl, "planType", "plan_type")
     if plan:
         out["notes"].append(f"Plan: {str(plan).title()}")

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-08
+
+- Fixed: the refresh arrow kept spinning after a refresh finished, so the card looked like it was always loading.
+- Refreshes every 5 minutes by default instead of 15. A refresh takes about 10 seconds and spends no quota.
+
 ## [1.0.0] - 2026-12-08
 
 First public release.

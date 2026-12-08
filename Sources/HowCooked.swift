@@ -13,7 +13,7 @@ enum Settings {
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
 
     static var refreshMinutes: Int {
-        get { let v = UserDefaults.standard.integer(forKey: "refreshMinutes"); return intervals.contains(v) ? v : 15 }
+        get { let v = UserDefaults.standard.integer(forKey: "refreshMinutes"); return intervals.contains(v) ? v : 5 }
         set { UserDefaults.standard.set(newValue, forKey: "refreshMinutes") }
     }
     /// Providers the user switched off. Ones whose CLI isn't installed are hidden automatically.
@@ -285,12 +285,17 @@ struct CardView: View {
             HStack {
                 Text("How cooked?").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                 Spacer()
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(store.loading ? 360 : 0))
-                    .animation(store.loading ? .linear(duration: 1).repeatForever(autoreverses: false) : nil,
-                               value: store.loading)
+                // A repeatForever rotation never stops once started, so swap in a spinner instead.
+                Group {
+                    if store.loading {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                    .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
                     .onTapGesture { if !store.loading { store.refresh() } }
                     .help("Refresh now")

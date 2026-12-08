@@ -15,7 +15,7 @@ For each tool you have installed and signed in:
 - **Pace.** The tick on the bar marks where you would be if you used the quota evenly through the week. Below the bar, a line says whether you will last until the reset at your current rate, or when you will run out.
 - **The 5-hour window** and any per-model limits, such as Opus. If a plan's longest limit isn't weekly, the card labels it, for example "5h window".
 
-It refreshes every 15 minutes, 15 seconds after the Mac wakes, and when a weekly window resets. Click the arrow to refresh now. If a refresh fails, the card keeps the last good numbers (unless the week has reset since), says so in orange, and tries once more 3 minutes later. Being signed out is not retried; the card tells you what to run instead.
+It refreshes every 5 minutes (a refresh takes about 10 seconds), 15 seconds after the Mac wakes, and when a weekly window resets. Click the arrow to refresh now. If a refresh fails, the card keeps the last good numbers (unless the week has reset since), says so in orange, and tries once more 3 minutes later. Being signed out is not retried; the card tells you what to run instead.
 
 ## Which setups it works with
 

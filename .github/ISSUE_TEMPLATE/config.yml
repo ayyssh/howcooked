@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Suggest an idea
+    url: https://github.com/ayyssh/howcooked/discussions/categories/ideas
+    about: New ideas start in Discussions. Ones that take shape become issues.
+  - name: Ideas board
+    url: https://github.com/users/ayyssh/projects/1
+    about: What's already on the list. Add a 👍 to the ideas you'd use.

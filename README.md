@@ -137,6 +137,15 @@ There are several good apps for this, each with different trade-offs. HowCooked 
 
 Pick another app if you want more providers, a menu bar icon, web sessions, multiple accounts, or history.
 
+## Ideas and roadmap
+
+HowCooked is a free side project, so there are no dates and no promises. Ideas, known limitations and work in progress live on the [ideas board](https://github.com/users/ayyssh/projects/1), and each one is an issue labelled [`idea`](https://github.com/ayyssh/howcooked/issues?q=is%3Aissue+is%3Aopen+label%3Aidea).
+
+- **Want something on the list?** Add a 👍 to its issue. The count helps decide what's worth doing.
+- **New idea?** Start a thread in [Discussions > Ideas](https://github.com/ayyssh/howcooked/discussions/categories/ideas). Ones that take shape become issues.
+- **Found a bug?** [Open an issue](https://github.com/ayyssh/howcooked/issues/new?template=bug.yml).
+- **Want to build one?** Comment on the issue first so two people don't build the same thing, then send a PR. Issues labelled [`good first issue`](https://github.com/ayyssh/howcooked/labels/good%20first%20issue) and [`help wanted`](https://github.com/ayyssh/howcooked/labels/help%20wanted) are good places to start.
+
 ## Development
 
 ```

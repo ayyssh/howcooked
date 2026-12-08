@@ -1,0 +1,30 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint scripts
+        run: |
+          command -v shellcheck >/dev/null || brew install shellcheck
+          bash -n scripts/install.sh scripts/uninstall.sh scripts/release-notes.sh tests/claude_isolation_canary.sh
+          zsh -n scripts/build.sh scripts/package.sh tests/run_tests.sh
+          shellcheck scripts/install.sh scripts/uninstall.sh scripts/release-notes.sh tests/claude_isolation_canary.sh
+          /usr/bin/python3 -m py_compile Sources/fetch.py
+      - run: ./tests/run_tests.sh
+      - run: ./scripts/package.sh
+      - name: Smoke-test the built app
+        run: |
+          plutil -lint build/HowCooked.app/Contents/Info.plist
+          codesign -v build/HowCooked.app
+          build/HowCooked.app/Contents/MacOS/HowCooked --snapshot "$RUNNER_TEMP/demo.png" --demo
+          file "$RUNNER_TEMP/demo.png" | grep -q "PNG image data"
+          (cd dist && shasum -a 256 -c ./*.sha256)
+      - name: CHANGELOG has an entry for VERSION
+        run: ./scripts/release-notes.sh > /dev/null

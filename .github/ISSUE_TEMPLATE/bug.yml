@@ -1,0 +1,42 @@
+name: Bug report
+description: The card shows something wrong, or doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please remove anything private (emails, paths, account names) before you send.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did the card show, and what did you expect? A screenshot of the card helps.
+    validations:
+      required: true
+  - type: checkboxes
+    id: tools
+    attributes:
+      label: Which tools are affected
+      options:
+        - label: Claude
+        - label: Codex
+        - label: Gemini
+  - type: textarea
+    id: setup
+    attributes:
+      label: How you use those tools
+      description: CLI, the Claude or ChatGPT desktop app, Antigravity, or a mix. Which plan, if you're comfortable saying.
+  - type: input
+    id: version
+    attributes:
+      label: HowCooked version
+      description: Right-click the card. The version is at the bottom of the menu.
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+  - type: textarea
+    id: fetch
+    attributes:
+      label: Fetcher output (optional)
+      description: Output of `/usr/bin/python3 ~/Applications/HowCooked.app/Contents/Resources/fetch.py`. Error text is already stripped of emails, paths and links, but check before you paste.
+      render: json

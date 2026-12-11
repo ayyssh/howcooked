@@ -72,8 +72,6 @@ final class QuotaStore: ObservableObject {
     @Published var offline = false
 
     static let retryAfterFailure: TimeInterval = 3 * 60
-    /// Path updates arrive in bursts while Wi-Fi joins and DNS settles; refresh once they quieten.
-    static let reconnectSettle: TimeInterval = 3
     nonisolated static let fetchTimeout: TimeInterval = 150
 
     private var retryWork: DispatchWorkItem?
@@ -114,20 +112,25 @@ final class QuotaStore: ObservableObject {
     }
 
     private func networkChanged(online: Bool) {
-        let first = !networkKnown
-        let cameBack = online && (offline || first)
+        let step = Quota.networkStep(online: online, wasOffline: offline, firstReport: !networkKnown,
+                                     refreshPending: reconnectWork != nil)
         networkKnown = true
         offline = !online
         reconnectWork?.cancel()
-        guard cameBack else { return }
-        let work = DispatchWorkItem { [weak self] in self?.refresh() }
+        reconnectWork = nil
+        guard case .refresh(let delay) = step else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.reconnectWork = nil
+            self?.refresh()
+        }
         reconnectWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (first ? 0 : Self.reconnectSettle), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    func refresh(isRetry: Bool = false) {
-        // Before the first path report, or offline: the reconnect handler refreshes when it can.
-        guard networkKnown, !offline else { return }
+    /// `userAsked`: a click always tries, in case the Mac's idea of being offline is wrong (some VPNs).
+    func refresh(isRetry: Bool = false, userAsked: Bool = false) {
+        // Timer, wake and retries wait for the network: the reconnect handler refreshes when it's back.
+        guard userAsked || (networkKnown && !offline) else { return }
         guard !loading else { refreshAgain = true; return }
         if !isRetry { retried = false }   // each new run of failures gets one quick retry
         let providers = Settings.shown
@@ -239,7 +242,7 @@ struct LiveCard: View {
                                   lastError: store.lastError, isStale: store.isStale, offline: store.offline,
                                   shown: Settings.shown,
                                   style: Settings.cardStyle, showPerks: Settings.showPerks, solid: solid),
-                 onRefresh: { store.refresh() })
+                 onRefresh: { store.refresh(userAsked: true) })
     }
 }
 
@@ -447,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "Quit HowCooked", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
     }
 
-    @objc func refreshNow() { lastRefreshRequest = Date(); store.refresh() }
+    @objc func refreshNow() { lastRefreshRequest = Date(); store.refresh(userAsked: true) }
     @objc func toggleLogin() {
         do { try LoginItem.setEnabled(!LoginItem.isEnabled) } catch {
             let alert = NSAlert()

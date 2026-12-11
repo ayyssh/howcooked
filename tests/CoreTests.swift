@@ -118,6 +118,19 @@ check(Quota.retriesSoon("offline") && Quota.retriesSoon("timeout") && Quota.retr
       "offline, timeout and failed get a quick retry")
 check(!Quota.retriesSoon("signed_out") && !Quota.retriesSoon("not_installed") && !Quota.retriesSoon(nil),
       "signed out and not installed don't")
+// network path reports: refresh once the connection settles, even when reports come in a burst
+check(Quota.networkStep(online: true, wasOffline: false, firstReport: true, refreshPending: false) == .refresh(after: 0),
+      "first report online: refresh now")
+check(Quota.networkStep(online: false, wasOffline: false, firstReport: true, refreshPending: false) == .cancelPending,
+      "first report offline: no refresh")
+check(Quota.networkStep(online: true, wasOffline: true, firstReport: false, refreshPending: false) == .refresh(after: Quota.reconnectSettle),
+      "back online: refresh after settling")
+check(Quota.networkStep(online: true, wasOffline: false, firstReport: false, refreshPending: true) == .refresh(after: Quota.reconnectSettle),
+      "another online report while waiting: still refreshes (restarts the wait)")
+check(Quota.networkStep(online: true, wasOffline: false, firstReport: false, refreshPending: false) == .none,
+      "online report with nothing pending (e.g. Wi-Fi to Ethernet): no extra refresh")
+check(Quota.networkStep(online: false, wasOffline: false, firstReport: false, refreshPending: true) == .cancelPending,
+      "dropped again before settling: cancel")
 do {
     let good = Provider(name: "Gemini", weeklyLeft: 31, weeklyUsed: 69, resetsAt: now + day, measuredAt: now - 3600)
     let offline = Provider(name: "Gemini", error: "dial tcp", errorKind: "offline")

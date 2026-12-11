@@ -122,6 +122,9 @@ check(r["Claude"]["errorKind"] == "offline", "claude network error -> offline, n
 check(r["Gemini"]["errorKind"] == "offline", "agy network error -> offline")
 check(fetch.classify("dial tcp 1.2.3.4:443: connect: network is unreachable") == "offline", "go network errors -> offline")
 check(fetch.classify("Error: Not logged in. Please run /login") == "signed_out", "plain sign-in errors stay signed out")
+check(fetch.classify("curl: (6) Could not resolve host: api.example.com") == "offline", "unresolved host -> offline")
+check(fetch.classify("Could not resolve authentication method. Please log in") != "offline",
+      "auth errors that say 'could not resolve' aren't offline")
 
 # get_usage answered without plan limits: say it may be the connection, not only the login type
 no_limits = ('cat >/dev/null; echo \'{"type":"control_response","response":{"subtype":"success","request_id":"1",'

@@ -43,7 +43,7 @@ SIGNED_OUT = ("not logged in", "not signed in", "please log in", "please sign in
 # a token refresh fails too, and a CLI may then also ask you to sign in.
 OFFLINE = ("enotfound", "eai_again", "econnrefused", "econnreset", "etimedout", "enetunreach", "ehostunreach",
            "getaddrinfo", "no such host", "dial tcp", "network is unreachable", "host is unreachable",
-           "connection refused", "connection reset", "could not resolve", "failed to lookup address",
+           "connection refused", "connection reset", "could not resolve host", "failed to lookup address",
            "dns error", "not connected to the internet", "internet connection appears to be offline")
 
 

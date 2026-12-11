@@ -244,6 +244,24 @@ enum Quota {
         }
     }
 
+    /// Path updates arrive in bursts while Wi-Fi joins and DNS settles; refresh once they quieten.
+    static let reconnectSettle: TimeInterval = 3
+
+    enum NetworkStep: Equatable {
+        case none
+        case cancelPending
+        case refresh(after: TimeInterval)
+    }
+
+    /// What to do when the Mac's network path changes. The first report starts the app's first refresh.
+    /// Coming back online refreshes after a short settle, and each further report while that refresh
+    /// waits restarts the wait rather than dropping it.
+    static func networkStep(online: Bool, wasOffline: Bool, firstReport: Bool, refreshPending: Bool) -> NetworkStep {
+        guard online else { return .cancelPending }
+        if firstReport { return .refresh(after: 0) }
+        return wasOffline || refreshPending ? .refresh(after: reconnectSettle) : .none
+    }
+
     /// Errors that may clear up in a few minutes (a dropped connection, a slow CLI) get a quick retry.
     /// Signed out or not installed won't change until the person acts.
     static func retriesSoon(_ errorKind: String?) -> Bool {

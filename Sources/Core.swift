@@ -19,7 +19,7 @@ struct Provider: Codable, Identifiable, Equatable {
     var source: String?
     var measuredAt: Double?        // when these numbers were read (may be older than the fetch)
     var error: String?
-    var errorKind: String?         // not_installed | signed_out | timeout | failed
+    var errorKind: String?         // not_installed | signed_out | offline | timeout | failed
     var freeResets: Int?           // Codex: full resets the account can use now
     var credits: String?           // paid or extra usage, as the fetcher words it ("872 credits")
 
@@ -238,9 +238,16 @@ enum Quota {
             case "Codex": return "Signed out: run `codex login`"
             default: return "Signed out: run `agy` to sign in"
             }
+        case "offline": return "Offline"
         case "timeout": return "Timed out, will retry"
         default: return e
         }
+    }
+
+    /// Errors that may clear up in a few minutes (a dropped connection, a slow CLI) get a quick retry.
+    /// Signed out or not installed won't change until the person acts.
+    static func retriesSoon(_ errorKind: String?) -> Bool {
+        ["offline", "timeout", "failed"].contains(errorKind ?? "")
     }
 }
 

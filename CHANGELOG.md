@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Fixed: with no internet connection, the card showed a wrong error for each tool, such as "Signed out" for Gemini or "API-key login?" for Claude. It now says "Offline", keeps the last reading on screen, and doesn't try to refresh.
+- Refreshes a few seconds after the Mac reconnects, instead of waiting for the next timed refresh.
+- A network error from a CLI, for example on Wi-Fi that wants a login page first, now shows as "Offline" and gets a quick retry instead of "Signed out".
+
 ## [1.1.0] - 2026-12-09
 
 - New card design: Liquid Glass on macOS 26 and later, larger "69% left" numbers, a status line with an icon ("On pace", "Runs out Sun 8 AM", "Out until reset"), and marks for each tool.

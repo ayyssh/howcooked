@@ -2,6 +2,7 @@
 // No menu bar item and no Dock icon. Right-click the card for options; open the app again to lift it.
 import AppKit
 import Combine
+import Network
 import SwiftUI
 
 // MARK: - Settings
@@ -67,6 +68,8 @@ final class QuotaStore: ObservableObject {
     @Published var loading = false
     @Published var lastError: String?
     @Published var now = Date().timeIntervalSince1970
+    /// No network path. Refreshes wait for it to come back instead of reporting every CLI as failed.
+    @Published var offline = false
 
     static let retryAfterFailure: TimeInterval = 3 * 60
     nonisolated static let fetchTimeout: TimeInterval = 150
@@ -74,6 +77,9 @@ final class QuotaStore: ObservableObject {
     private var retryWork: DispatchWorkItem?
     private var retried = false          // at most one quick retry per run of failures
     private var refreshAgain = false     // a refresh was asked for while one was running
+    private var networkKnown = false     // the path monitor has reported at least once
+    private var reconnectWork: DispatchWorkItem?
+    private let pathMonitor = NWPathMonitor()
     private let cacheURL: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Caches/HowCooked", isDirectory: true)
@@ -95,7 +101,36 @@ final class QuotaStore: ObservableObject {
         return now - s.fetchedAt > Quota.staleAfter
     }
 
-    func refresh(isRetry: Bool = false) {
+    /// Follow the Mac's network path. The first report starts the first refresh, so launching
+    /// offline shows the last reading instead of an error per CLI; coming back online refreshes.
+    func watchNetwork() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.networkChanged(online: online) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "HowCooked.network", qos: .utility))
+    }
+
+    private func networkChanged(online: Bool) {
+        let step = Quota.networkStep(online: online, wasOffline: offline, firstReport: !networkKnown,
+                                     refreshPending: reconnectWork != nil)
+        networkKnown = true
+        offline = !online
+        reconnectWork?.cancel()
+        reconnectWork = nil
+        guard case .refresh(let delay) = step else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.reconnectWork = nil
+            self?.refresh()
+        }
+        reconnectWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// `userAsked`: a click always tries, in case the Mac's idea of being offline is wrong (some VPNs).
+    func refresh(isRetry: Bool = false, userAsked: Bool = false) {
+        // Timer, wake and retries wait for the network: the reconnect handler refreshes when it's back.
+        guard userAsked || (networkKnown && !offline) else { return }
         guard !loading else { refreshAgain = true; return }
         if !isRetry { retried = false }   // each new run of failures gets one quick retry
         let providers = Settings.shown
@@ -120,8 +155,7 @@ final class QuotaStore: ObservableObject {
             if let data = try? JSONEncoder().encode(snapshot), (try? data.write(to: cacheURL, options: .atomic)) != nil {
                 try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: cacheURL.path)
             }
-            // Signed out or not installed won't change in 3 minutes; a timeout or network error might.
-            transient = snap.providers.contains { $0.errorKind == "timeout" || $0.errorKind == "failed" }
+            transient = snap.providers.contains { Quota.retriesSoon($0.errorKind) }
         case .failure(let err):
             lastError = err.message
             transient = err.retryable
@@ -205,9 +239,10 @@ struct LiveCard: View {
 
     var body: some View {
         CardView(model: CardModel(snapshot: store.snapshot, now: store.now, loading: store.loading,
-                                  lastError: store.lastError, isStale: store.isStale, shown: Settings.shown,
+                                  lastError: store.lastError, isStale: store.isStale, offline: store.offline,
+                                  shown: Settings.shown,
                                   style: Settings.cardStyle, showPerks: Settings.showPerks, solid: solid),
-                 onRefresh: { store.refresh() })
+                 onRefresh: { store.refresh(userAsked: true) })
     }
 }
 
@@ -277,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         storeWatch = store.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { Task { @MainActor in self?.fitPanel() } }
         }
-        store.refresh()
+        store.watchNetwork()   // its first report starts the first refresh
         lastRefreshRequest = Date()
 
         startRefreshTimer()
@@ -415,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "Quit HowCooked", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
     }
 
-    @objc func refreshNow() { lastRefreshRequest = Date(); store.refresh() }
+    @objc func refreshNow() { lastRefreshRequest = Date(); store.refresh(userAsked: true) }
     @objc func toggleLogin() {
         do { try LoginItem.setEnabled(!LoginItem.isEnabled) } catch {
             let alert = NSAlert()

@@ -4,7 +4,7 @@
 
 - Fixed: with no internet connection, the card showed a wrong error for each tool, such as "Signed out" for Gemini or "API-key login?" for Claude. It now says "Offline", keeps the last reading on screen, and doesn't try to refresh.
 - Refreshes a few seconds after the Mac reconnects, instead of waiting for the next timed refresh.
-- A network error from a CLI, for example on Wi-Fi that wants a login page first, now shows as "Offline" and gets a quick retry instead of "Signed out".
+- A network error from a CLI, for example on a phone hotspot with no data or Wi-Fi that wants a login page first, now shows as "Offline" and gets a quick retry instead of "Signed out" or "API-key login?".
 
 ## [1.1.0] - 2026-12-09
 

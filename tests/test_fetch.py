@@ -133,6 +133,16 @@ r = scenario("no plan limits", claude=no_limits)
 check(r["Claude"]["errorKind"] == "failed" and "offline" in r["Claude"]["error"],
       "claude without plan limits mentions being offline")
 
+# Connected but no internet (a hotspot with no data): the Mac reports a network, agy fails to connect
+# and Claude answers without plan limits. In the same refresh, that Claude answer is offline too.
+gemini_offline = 'echo "Error: dial tcp: lookup cloudcode-pa.googleapis.com: i/o timeout" >&2; exit 1'
+scenario("dead network", claude=no_limits, agy=gemini_offline)
+kinds = {p["name"]: p["errorKind"] for p in fetch.collect(["Claude", "Gemini"])["providers"]}
+check(kinds == {"Claude": "offline", "Gemini": "offline"}, "claude without plan limits is offline when another CLI is")
+scenario("no limits, others fine", claude=no_limits)
+kinds = {p["name"]: p.get("errorKind") for p in fetch.collect(["Claude", "Gemini"])["providers"]}
+check(kinds == {"Claude": "failed", "Gemini": None}, "claude without plan limits stays failed when the network works")
+
 # Hangs: must time out and kill the whole process group
 t0 = time.time()
 orig = fetch.run

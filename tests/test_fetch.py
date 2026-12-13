@@ -111,6 +111,38 @@ check(r["Claude"]["errorKind"] == "signed_out", "claude signed out detected")
 check(r["Codex"]["errorKind"] == "signed_out", "codex signed out detected (no log fallback)")
 check(r["Gemini"]["errorKind"] == "signed_out", "agy signed out detected")
 
+# No connection: a network error is "offline", never "signed out", even when the CLI also asks to
+# sign in (a token refresh fails offline too). Texts are real CLI errors with the network cut.
+r = scenario("offline",
+             claude='cat >/dev/null; echo "API Error: getaddrinfo ENOTFOUND api.anthropic.com. Please log in again" >&2; exit 1',
+             agy='echo \'Error: retrieving quota summary: failed to get load code assist response: '
+                 'Post "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": dial tcp: '
+                 'lookup cloudcode-pa.googleapis.com: no such host\' >&2; exit 1')
+check(r["Claude"]["errorKind"] == "offline", "claude network error -> offline, not signed out")
+check(r["Gemini"]["errorKind"] == "offline", "agy network error -> offline")
+check(fetch.classify("dial tcp 1.2.3.4:443: connect: network is unreachable") == "offline", "go network errors -> offline")
+check(fetch.classify("Error: Not logged in. Please run /login") == "signed_out", "plain sign-in errors stay signed out")
+check(fetch.classify("curl: (6) Could not resolve host: api.example.com") == "offline", "unresolved host -> offline")
+check(fetch.classify("Could not resolve authentication method. Please log in") != "offline",
+      "auth errors that say 'could not resolve' aren't offline")
+
+# get_usage answered without plan limits: say it may be the connection, not only the login type
+no_limits = ('cat >/dev/null; echo \'{"type":"control_response","response":{"subtype":"success","request_id":"1",'
+             '"response":{"rate_limits_available":false,"rate_limits":{}}}}\'')
+r = scenario("no plan limits", claude=no_limits)
+check(r["Claude"]["errorKind"] == "failed" and "offline" in r["Claude"]["error"],
+      "claude without plan limits mentions being offline")
+
+# Connected but no internet (a hotspot with no data): the Mac reports a network, agy fails to connect
+# and Claude answers without plan limits. In the same refresh, that Claude answer is offline too.
+gemini_offline = 'echo "Error: dial tcp: lookup cloudcode-pa.googleapis.com: i/o timeout" >&2; exit 1'
+scenario("dead network", claude=no_limits, agy=gemini_offline)
+kinds = {p["name"]: p["errorKind"] for p in fetch.collect(["Claude", "Gemini"])["providers"]}
+check(kinds == {"Claude": "offline", "Gemini": "offline"}, "claude without plan limits is offline when another CLI is")
+scenario("no limits, others fine", claude=no_limits)
+kinds = {p["name"]: p.get("errorKind") for p in fetch.collect(["Claude", "Gemini"])["providers"]}
+check(kinds == {"Claude": "failed", "Gemini": None}, "claude without plan limits stays failed when the network works")
+
 # Hangs: must time out and kill the whole process group
 t0 = time.time()
 orig = fetch.run

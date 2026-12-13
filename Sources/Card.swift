@@ -15,6 +15,7 @@ struct CardModel {
     var loading = false
     var lastError: String?
     var isStale = false
+    var offline = false
     var shown: [String]
     var style: CardStyle = .bars
     var showPerks = true
@@ -154,12 +155,17 @@ struct CardHeader: View {
 
     var status: String {
         if model.loading { return "Refreshing…" }
+        if model.offline {
+            guard let s = model.snapshot else { return "Offline" }
+            return "Offline · \(Quota.agoText(s.fetchedAt, now: model.now))"
+        }
         if model.lastError != nil { return "Refresh failed" }
         guard let s = model.snapshot else { return "" }
         return "Updated \(Quota.agoText(s.fetchedAt, now: model.now))"
     }
 
-    var warn: Bool { !model.loading && (model.lastError != nil || (model.isStale && model.snapshot != nil)) }
+    // Offline is the Mac's state, not a fault in a reading, so it isn't drawn as a warning.
+    var warn: Bool { !model.loading && !model.offline && (model.lastError != nil || (model.isStale && model.snapshot != nil)) }
 }
 
 // MARK: - One tool's state, as shown
@@ -188,15 +194,17 @@ struct RowState {
             }
         }()
         tone = paceTone.0
+        // An offline error is the connection, not this tool: shown calmly, without a warning sign.
+        let problem = p.errorKind == "offline" ? ("wifi.slash", Color.secondary) : ("exclamationmark.triangle.fill", Tok.warn)
         // The line says the most important thing: a missing or old reading beats the pace.
         if status == .noData {
-            (symbol, symbolColor) = ("exclamationmark.triangle.fill", Tok.warn)
+            (symbol, symbolColor) = problem
             text = Quota.errorText(p) ?? Quota.statusText(status, now: now)
         } else if resetSince {
             (symbol, symbolColor) = ("arrow.clockwise.circle.fill", Tok.good)
             text = Quota.statusText(status, now: now)
         } else if let err = Quota.errorText(p) {
-            (symbol, symbolColor) = ("exclamationmark.triangle.fill", Tok.warn)
+            (symbol, symbolColor) = problem
             text = "\(err) · from \(Quota.agoText(p.measuredAt ?? now, now: now))"
         } else if let m = p.measuredAt, now - m > Quota.staleAfter {
             (symbol, symbolColor) = ("clock.fill", Tok.warn)

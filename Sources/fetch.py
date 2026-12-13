@@ -15,7 +15,7 @@ Per-provider output fields:
   weeklyLeft (int %), weeklyUsed (float %, precise), resetsAt (epoch seconds),
   windowDays, fiveHourLeft, extras [{label, left}], notes [str], source, measuredAt,
   freeResets (int, Codex full-reset credits on hand), credits (str, paid or extra usage),
-  error (str), errorKind (not_installed | signed_out | timeout | failed).
+  error (str), errorKind (not_installed | signed_out | offline | timeout | failed).
 """
 import concurrent.futures
 import datetime as dt
@@ -39,6 +39,15 @@ SIGNED_OUT = ("not logged in", "not signed in", "please log in", "please sign in
               "unauthenticated", "unauthorized", "no credentials", "not authenticated",
               "authentication required", "token has expired", "session expired", "run claude login",
               "codex login")
+# Connection failures as the CLIs word them (Node, Go and Rust). Checked before SIGNED_OUT: offline,
+# a token refresh fails too, and a CLI may then also ask you to sign in.
+OFFLINE = ("enotfound", "eai_again", "econnrefused", "econnreset", "etimedout", "enetunreach", "ehostunreach",
+           "getaddrinfo", "no such host", "dial tcp", "network is unreachable", "host is unreachable",
+           "connection refused", "connection reset", "could not resolve host", "failed to lookup address",
+           "dns error", "not connected to the internet", "internet connection appears to be offline")
+# Claude Code answers get_usage without plan limits both on an API-key login and, it seems, when it
+# can't reach its servers; its answer doesn't say which.
+NO_PLAN_LIMITS = "no plan limits in Claude's answer (offline, or not a subscription login?)"
 
 
 class ProviderError(Exception):
@@ -158,6 +167,8 @@ def on_terminate(signum, frame):
 
 def classify(text, default="failed"):
     t = re.sub(r"https?://\S+", " ", text or "").lower()
+    if any(h in t for h in OFFLINE):
+        return "offline"
     return "signed_out" if any(h in t for h in SIGNED_OUT) else default
 
 
@@ -264,11 +275,11 @@ def claude_usage(req):
         # No answer to get_usage: signed out, or a CLI version that doesn't support it. There is
         # deliberately no fallback that sends text to claude, so a refresh can never start a turn.
         kind = classify(out + err)
-        raise ProviderError(kind, last_line(err or out) if kind == "signed_out"
+        raise ProviderError(kind, last_line(err or out) if kind in ("signed_out", "offline")
                             else "claude didn't answer the usage request (update Claude Code?)")
     rl = resp.get("rate_limits") or {}
     if not resp.get("rate_limits_available", True) or not rl.get("seven_day"):
-        raise ProviderError("failed", "no plan limits (API-key or non-subscription login?)")
+        raise ProviderError("failed", NO_PLAN_LIMITS)
     week = rl["seven_day"]
     used = pct(pick(week, "utilization_precise", "utilization"))
     result = {"weeklyUsed": used, "resetsAt": iso_to_epoch(week.get("resets_at")), "windowDays": 7,
@@ -530,6 +541,12 @@ def collect(names):
             except Exception as e:  # unexpected output shape: keep the other providers
                 entry.update(error=scrub(f"{type(e).__name__}: {e}")[:160], errorKind="failed")
             providers.append(entry)
+    # A network that is up but passes no traffic (a hotspot with no data) gets past the app's network
+    # check. If another CLI failed to connect in this same refresh, Claude's empty answer is that too.
+    if any(p.get("errorKind") == "offline" for p in providers):
+        for p in providers:
+            if p.get("error") == NO_PLAN_LIMITS:
+                p["errorKind"] = "offline"
     return {"fetchedAt": time.time(), "providers": providers}
 
 

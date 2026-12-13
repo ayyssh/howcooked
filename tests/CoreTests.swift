@@ -112,6 +112,32 @@ check(Quota.durationText(2 * day + 3 * 3600) == "2d 3h", "duration: days")
 check(Quota.durationText(-5) == "0m", "duration: negative clamps")
 check(Quota.errorText(Provider(name: "Codex", error: "x", errorKind: "signed_out"))!.contains("codex login"), "signed-out hint per CLI")
 check(Quota.errorText(Provider(name: "Gemini", error: "x", errorKind: "not_installed")) == "Gemini CLI not found", "not installed text")
+check(Quota.errorText(Provider(name: "Gemini", error: "dial tcp: no such host", errorKind: "offline")) == "Offline",
+      "offline says so, not the CLI's network error")
+check(Quota.retriesSoon("offline") && Quota.retriesSoon("timeout") && Quota.retriesSoon("failed"),
+      "offline, timeout and failed get a quick retry")
+check(!Quota.retriesSoon("signed_out") && !Quota.retriesSoon("not_installed") && !Quota.retriesSoon(nil),
+      "signed out and not installed don't")
+// network path reports: refresh once the connection settles, even when reports come in a burst
+check(Quota.networkStep(online: true, wasOffline: false, firstReport: true, refreshPending: false) == .refresh(after: 0),
+      "first report online: refresh now")
+check(Quota.networkStep(online: false, wasOffline: false, firstReport: true, refreshPending: false) == .cancelPending,
+      "first report offline: no refresh")
+check(Quota.networkStep(online: true, wasOffline: true, firstReport: false, refreshPending: false) == .refresh(after: Quota.reconnectSettle),
+      "back online: refresh after settling")
+check(Quota.networkStep(online: true, wasOffline: false, firstReport: false, refreshPending: true) == .refresh(after: Quota.reconnectSettle),
+      "another online report while waiting: still refreshes (restarts the wait)")
+check(Quota.networkStep(online: true, wasOffline: false, firstReport: false, refreshPending: false) == .none,
+      "online report with nothing pending (e.g. Wi-Fi to Ethernet): no extra refresh")
+check(Quota.networkStep(online: false, wasOffline: false, firstReport: false, refreshPending: true) == .cancelPending,
+      "dropped again before settling: cancel")
+do {
+    let good = Provider(name: "Gemini", weeklyLeft: 31, weeklyUsed: 69, resetsAt: now + day, measuredAt: now - 3600)
+    let offline = Provider(name: "Gemini", error: "dial tcp", errorKind: "offline")
+    let m = Quota.merge(new: Snapshot(fetchedAt: now, providers: [offline]),
+                        old: Snapshot(fetchedAt: now - 3600, providers: [good]), now: now).providers[0]
+    check(m.weeklyLeft == 31 && m.errorKind == "offline", "offline keeps the last good reading")
+}
 
 // dates follow the given locale and time zone
 do {
